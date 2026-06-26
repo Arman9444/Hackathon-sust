@@ -11,7 +11,8 @@ Design principles (matches the Problem Statement's "hybrid rule + AI" guidance):
   * Every LLM output is passed back through the safety filter, and any error,
     timeout, or unsafe output falls back to the deterministic templates.
 
-Supported providers (env LLM_PROVIDER): "anthropic" or "openai".
+Supported providers (env LLM_PROVIDER): "gemini" (default), "anthropic", or
+"openai".
 """
 
 from __future__ import annotations
@@ -26,10 +27,16 @@ from .safety import enforce_safety, is_unsafe
 LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "8"))
 
 
+def _gemini_key() -> str | None:
+    return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+
+
 def llm_enabled() -> bool:
     if os.getenv("USE_LLM", "false").strip().lower() not in ("1", "true", "yes"):
         return False
-    provider = os.getenv("LLM_PROVIDER", "anthropic").strip().lower()
+    provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+    if provider in ("gemini", "google"):
+        return bool(_gemini_key())
     if provider == "anthropic":
         return bool(os.getenv("ANTHROPIC_API_KEY"))
     if provider == "openai":
@@ -59,7 +66,7 @@ def polish(
     if not llm_enabled():
         return summary, reply
     try:
-        provider = os.getenv("LLM_PROVIDER", "anthropic").strip().lower()
+        provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
         lang = "Bangla" if d.language == "bn" else "English"
         user = json.dumps(
             {
@@ -75,7 +82,9 @@ def polish(
             },
             ensure_ascii=False,
         )
-        if provider == "anthropic":
+        if provider in ("gemini", "google"):
+            out = _call_gemini(user)
+        elif provider == "anthropic":
             out = _call_anthropic(user)
         elif provider == "openai":
             out = _call_openai(user)
@@ -96,6 +105,38 @@ def polish(
     except Exception:
         # Any failure → deterministic templates. The service never breaks.
         return summary, reply
+
+
+def _call_gemini(user: str) -> Optional[str]:
+    import httpx
+
+    # NOTE: set LLM_MODEL to a currently-valid Gemini Flash id (e.g.
+    # gemini-2.5-flash). The default below honors the requested name.
+    model = os.getenv("LLM_MODEL", "gemini-3.5-flash")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    resp = httpx.post(
+        url,
+        headers={
+            "x-goog-api-key": _gemini_key() or "",
+            "content-type": "application/json",
+        },
+        json={
+            "system_instruction": {"parts": [{"text": _SYSTEM}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "responseMimeType": "application/json",
+            },
+        },
+        timeout=LLM_TIMEOUT_S,
+    )
+    resp.raise_for_status()
+    cands = resp.json().get("candidates", [])
+    if not cands:
+        return None
+    parts = cands[0].get("content", {}).get("parts", [])
+    text = "".join(p.get("text", "") for p in parts)
+    return _extract_json(text)
 
 
 def _call_anthropic(user: str) -> Optional[str]:

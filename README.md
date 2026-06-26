@@ -172,7 +172,7 @@ Enforced **by construction** in the reply templates and **defensively** by
 | Model | Where it runs | Why |
 |---|---|---|
 | **Deterministic rules engine** (`app/reasoning.py`, `app/safety.py`) | In-process, CPU only | Makes **all** structured decisions and drafts all text. Fast (p95 ≪ 5s), free, fully reproducible, and impossible to jailbreak via complaint text. The service scores fully on this alone. |
-| **Optional LLM polish** (`app/llm.py`) — Anthropic `claude-haiku-4-5` *or* OpenAI `gpt-4o-mini`, configurable | External API (only if `USE_LLM=true` + key) | Rephrases `agent_summary` / `customer_reply` for fluency. It **never** decides case_type/verdict/routing, and its output is re-validated by the safety filter with a deterministic fallback. Disabled by default so no keys or cost are required. |
+| **Optional LLM polish** (`app/llm.py`) — **Google `gemini-3.5-flash` (default)**, or Anthropic `claude-haiku-4-5`, or OpenAI `gpt-4o-mini`; provider/model via env | External API (only if `USE_LLM=true` + key) | Rephrases `agent_summary` / `customer_reply` for fluency. It **never** decides case_type/verdict/routing, and its output is re-validated by the safety filter with a deterministic fallback. Disabled by default so no keys or cost are required. |
 
 No GPU, no local model weights, no runtime downloads — fits the runtime profile
 (2 vCPU / 4 GB) comfortably.

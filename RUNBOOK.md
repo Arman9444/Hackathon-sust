@@ -48,9 +48,9 @@ python -m pytest -q
 Set these env vars (never commit real keys):
 ```
 USE_LLM=true
-LLM_PROVIDER=anthropic            # or openai
-LLM_MODEL=claude-haiku-4-5-20251001   # or gpt-4o-mini
-ANTHROPIC_API_KEY=...             # or OPENAI_API_KEY=...
+LLM_PROVIDER=gemini               # default; or anthropic / openai
+LLM_MODEL=gemini-3.5-flash        # use a current Gemini Flash id if needed (e.g. gemini-2.5-flash)
+GEMINI_API_KEY=...                # or ANTHROPIC_API_KEY / OPENAI_API_KEY for those providers
 ```
 If the provider is unavailable, the service automatically falls back to the
 deterministic templates — `/analyze-ticket` never fails because of the LLM.
