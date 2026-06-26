@@ -14,6 +14,7 @@ HTTP status policy (Section 4.1):
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -22,7 +23,7 @@ from fastapi.responses import JSONResponse
 from .llm import polish
 from .models import TicketRequest, TicketResponse
 from .reasoning import decide
-from .safety import draft_text
+from .safety import draft_text, enforce_safety
 
 logger = logging.getLogger("queuestorm")
 logging.basicConfig(level=logging.INFO)
@@ -41,6 +42,8 @@ def health() -> dict:
 
 @app.post("/analyze-ticket")
 async def analyze_ticket(request: Request) -> JSONResponse:
+    started = time.perf_counter()
+    req_id = request.headers.get("x-request-id") or request.headers.get("x-correlation-id")
     # Parse JSON body manually so we can return 400 (not 422) for malformed
     # JSON / missing required fields, per the spec.
     try:
@@ -79,7 +82,13 @@ async def analyze_ticket(request: Request) -> JSONResponse:
         decision = decide(ticket)
         summary, action, reply = draft_text(decision)
         # Optional LLM polish (no-op unless explicitly enabled & configured).
-        summary, reply = polish(decision, ticket.complaint, summary, reply)
+        summary, reply = await polish(decision, ticket.complaint, summary, reply)
+
+        # Central belt-and-braces safety pass: nothing reaches the customer
+        # without clearing the filter, whatever produced it (template or LLM).
+        summary = enforce_safety(summary, decision.language, check_redirect=False, fallback=summary)
+        action = enforce_safety(action, decision.language)
+        reply = enforce_safety(reply, decision.language, fallback=reply)
 
         response = TicketResponse(
             ticket_id=ticket.ticket_id,
@@ -95,9 +104,17 @@ async def analyze_ticket(request: Request) -> JSONResponse:
             confidence=round(decision.confidence, 2),
             reason_codes=decision.reason_codes,
         )
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        logger.info(
+            "analyze-ticket ticket_id=%s req_id=%s case_type=%s verdict=%s "
+            "severity=%s human_review=%s latency_ms=%s",
+            ticket.ticket_id, req_id, decision.case_type, decision.evidence_verdict,
+            decision.severity, decision.human_review_required, elapsed_ms,
+        )
         return JSONResponse(status_code=200, content=response.model_dump())
     except Exception:
-        logger.exception("Internal error while analyzing ticket")
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        logger.exception("Internal error while analyzing ticket (latency_ms=%s)", elapsed_ms)
         return JSONResponse(
             status_code=500,
             content={"error": "Internal error while analyzing the ticket."},

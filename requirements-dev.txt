@@ -1,0 +1,5 @@
+# Development / test-only dependencies.
+# Runtime deps live in requirements.txt (these are NOT installed in the image).
+-r requirements.txt
+
+pytest==8.2.2

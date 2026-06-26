@@ -1,0 +1,17 @@
+# One-click deploy to Render (https://render.com).
+# Free web service — no secrets required (deterministic rules mode).
+services:
+  - type: web
+    name: queuestorm-investigator
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      # Deterministic rules mode by default: sub-second, no API key needed.
+      - key: USE_LLM
+        value: "false"
+      # Optional Gemini polish — set these in the dashboard to enable:
+      #   USE_LLM=true, LLM_PROVIDER=gemini, LLM_MODEL=gemini-3.5-flash,
+      #   GEMINI_API_KEY=<your key>  (GOOGLE_API_KEY is also accepted).
